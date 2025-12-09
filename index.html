@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Flappy Raneem</title>
+<style>
+body{margin:0;overflow:hidden;font-family:"Arial Rounded MT",Arial,sans-serif;background:skyblue;display:flex;justify-content:center;align-items:center;flex-direction:column;}
+canvas{display:block;background:skyblue;}
+button{padding:15px 30px;font-size:24px;cursor:pointer;background:#228B22;color:white;border:none;border-radius:10px;margin-top:10px;font-family:"Arial Rounded MT",Arial,sans-serif;transition:transform 0.2s ease;}
+button:hover{transform:scale(1.05);}
+#upgradeMenu{display:none;flex-direction:column;align-items:center;background:rgba(0,0,0,0.85);padding:30px;border-radius:15px;position:absolute;top:15%;transform:scale(0);transition:transform 0.3s ease;z-index:10;}
+#upgradeMenu.show{transform:scale(1);}
+.upgradeBtnContainer{display:flex;justify-content:space-between;width:250px;align-items:center;}
+.upgradeBtnContainer span{font-size:20px;color:white;margin-left:10px;}
+#jumpBtn {
+    position: absolute;
+    bottom: 20px;
+    right: 20px;
+    width: 100px;
+    height: 100px;
+    background: white;
+    border-radius: 50%;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    font-size: 50px;
+    color: black;
+    cursor: pointer;
+    z-index: 20;
+    user-select: none;
+    border: 3px solid black;
+    opacity: 0.8;
+    transition: transform 0.1s;
+}
+#jumpBtn:active {
+    transform: scale(0.9);
+}
+#resetBtn{
+    display:none;
+    padding:15px 30px;font-size:24px;cursor:pointer;background:#228B22;color:white;border:none;border-radius:10px;margin-top:10px;font-family:"Arial Rounded MT",Arial,sans-serif;
+}
+</style>
+</head>
+<body>
+<canvas id="gameCanvas"></canvas>
+<button id="startBtn">Start Game</button>
+<button id="resetBtn" onclick="resetGame()">Restart</button>
+
+<div id="upgradeMenu">
+  <h2 style="color:white;">Upgrades</h2>
+  <div class="upgradeBtnContainer">
+    <button id="shieldBtn" onclick="buyShield()">Shield</button><span id="shieldCost">50</span>
+  </div>
+  <div class="upgradeBtnContainer">
+    <button id="multBtn" onclick="buyMultiplier()">Multiplier</button><span id="multCost">100</span>
+  </div>
+  <div class="upgradeBtnContainer">
+    <button id="gunBtn" onclick="buyGun()">Gun</button><span id="gunCost">500</span>
+  </div>
+  <button onclick="closeUpgradeMenu()">Close</button>
+</div>
+
+<div id="jumpBtn">&#8679;</div> <!-- Jump button with up arrow -->
+<audio id="jumpSound" src="Recording (20).m4a" preload="auto"></audio>
+
+<script>
+const canvas=document.getElementById("gameCanvas");
+const ctx=canvas.getContext("2d");
+function resizeCanvas(){
+  canvas.width=window.innerWidth*0.5;
+  canvas.height=window.innerHeight*0.85;
+}
+window.addEventListener("resize",resizeCanvas);
+resizeCanvas();
+
+// Game variables
+let gravity=0.08,jumpStrength=-5,gameOver=false,score=0,gameStarted=false;
+let shieldLevel=0,shieldHits=0,multiplierLevel=0,multiplier=1,gunLevel=0,shootCooldown=0;
+
+// Upgrade costs
+const shieldCosts=[50,150,500],multCosts=[100,250,1000],gunCosts=[500,1250,4500];
+
+// Audio
+const jumpSound=document.getElementById("jumpSound"); jumpSound.volume=0.25;
+
+// Bird image
+const bird={x:100,y:canvas.height/2,width:80,height:80,velocity:0,rotation:0,img:new Image()};
+bird.img.src="raneem.png";
+
+// Gun image
+const gunImg=new Image(); gunImg.src="pistol1.png";
+
+// Pipes
+const pipeWidth=100;let pipeGap=300;let pipes=[];let pipeSpeed=3;let lastPipeTime=0;
+const grassHeight=120;
+
+// Clouds
+const clouds=[];
+for(let i=0;i<8;i++){clouds.push({x:Math.random()*canvas.width,y:Math.random()*canvas.height/2,width:120+Math.random()*80,height:60+Math.random()*40,speed:0.2+Math.random()*0.3});}
+
+// Particles
+const particles=[];
+
+// Bullets
+const bullets=[];
+
+// Controls
+function flap(){if(!gameOver&&gameStarted){bird.velocity=jumpStrength;jumpSound.currentTime=0;jumpSound.play();}}
+window.addEventListener("keydown",e=>{if(e.key===" "||e.key==="ArrowUp") flap();});
+window.addEventListener("mousedown",flap);
+window.addEventListener("touchstart",flap);
+
+// Jump button (mobile + PC)
+const jumpBtn=document.getElementById("jumpBtn");
+jumpBtn.addEventListener("click",flap);
+jumpBtn.addEventListener("touchstart",flap);
+window.addEventListener("keydown", e => {if(e.key.toLowerCase()==='e') flap();});
+
+// Pipes
+function createPipe(){const now=Date.now();if(now-lastPipeTime<1800)return;lastPipeTime=now;const topHeight=Math.random()*(canvas.height-pipeGap-grassHeight-150)+50;const bottomY=topHeight+pipeGap;pipes.push({x:canvas.width,topHeight,bottomY,passed:false});}
+function checkCollision(pipe){return(bird.x+bird.width>pipe.x&&bird.x<pipe.x+pipeWidth)&&(bird.y<pipe.topHeight||bird.y+bird.height>pipe.bottomY);}
+
+// Reset
+function resetGame(){
+  bird.y=canvas.height/2;bird.velocity=0;bird.rotation=0;
+  pipes=[];bullets.length=0;particles.length=0;
+  score=0;gameOver=false;shieldHits=shieldLevel;multiplier=[1,1.5,2,4][multiplierLevel];
+  shootCooldown=0;
+  document.getElementById("resetBtn").style.display="none";closeUpgradeMenu();
+  createPipe();gameLoop();
+}
+
+// Draw bird and gun
+function drawBird(){
+  if(shieldHits>0){ctx.save();ctx.translate(bird.x+bird.width/2,bird.y+bird.height/2);const time=Date.now()*0.005;const radius=bird.width/2+10+Math.sin(time)*5;ctx.rotate(time);ctx.beginPath();ctx.arc(0,0,radius,0,Math.PI*2);const gradient=ctx.createRadialGradient(0,0,radius*0.3,0,0,radius);gradient.addColorStop(0,'rgba(255,255,0,0.6)');gradient.addColorStop(1,'rgba(255,255,0,0)');ctx.fillStyle=gradient;ctx.fill();ctx.restore();}
+  ctx.save();ctx.translate(bird.x+bird.width/2,bird.y+bird.height/2);ctx.rotate(bird.rotation);
+  ctx.drawImage(bird.img,-bird.width/2,-bird.height/2,bird.width,bird.height);
+  if(gunLevel>0){ctx.drawImage(gunImg,bird.width/2-10,-10,60,40);}
+  ctx.restore();
+}
+
+// Draw clouds
+function drawClouds(){clouds.forEach(c=>{ctx.fillStyle="white";ctx.beginPath();ctx.ellipse(c.x,c.y,c.width/2,c.height/2,0,0,Math.PI*2);ctx.fill();c.x-=c.speed;if(c.x+c.width<0)c.x=canvas.width+c.width;});}
+
+// Draw pipes
+function drawPipes(){pipes.forEach(pipe=>{let topGrad=ctx.createLinearGradient(pipe.x,0,pipe.x+pipeWidth,0);topGrad.addColorStop(0,"#2e8b57");topGrad.addColorStop(1,"#006400");ctx.fillStyle=topGrad;ctx.fillRect(pipe.x,0,pipeWidth,pipe.topHeight);let bottomGrad=ctx.createLinearGradient(pipe.x,0,pipe.x+pipeWidth,0);bottomGrad.addColorStop(0,"#2e8b57");bottomGrad.addColorStop(1,"#006400");ctx.fillStyle=bottomGrad;ctx.fillRect(pipe.x,pipe.bottomY,pipeWidth,canvas.height-pipe.bottomY-grassHeight);ctx.strokeStyle="#004d00";ctx.lineWidth=3;ctx.strokeRect(pipe.x,0,pipeWidth,pipe.topHeight);ctx.strokeRect(pipe.x,pipe.bottomY,pipeWidth,canvas.height-pipe.bottomY-grassHeight);pipe.x-=pipeSpeed;if(!pipe.passed&&pipe.x+pipeWidth<bird.x){score+=multiplier;pipe.passed=true;}if(checkCollision(pipe)){if(shieldHits>0){shieldHits--;pipe.passed=true;bird.velocity=-3;bird.x+=10;for(let i=0;i<15;i++){particles.push({x:bird.x+bird.width/2,y:bird.y+bird.height/2,vx:(Math.random()-0.5)*4,vy:(Math.random()-0.5)*4,alpha:1,size:Math.random()*6+2});}}else{gameOver=true;showUpgradeMenu();document.getElementById("resetBtn").style.display="block";}}});pipes=pipes.filter(p=>p.x+pipeWidth>0);}
+
+// Draw grass
+function drawGrass(){ctx.fillStyle="#004d00";ctx.fillRect(0,canvas.height-grassHeight,canvas.width,grassHeight);}
+
+// Draw particles
+function drawParticles(){for(let i=particles.length-1;i>=0;i--){const p=particles[i];ctx.fillStyle=`rgba(255,255,0,${p.alpha})`;ctx.beginPath();ctx.arc(p.x,p.y,p.size,0,Math.PI*2);ctx.fill();p.x+=p.vx;p.y+=p.vy;p.alpha-=0.02;if(p.alpha<=0)particles.splice(i,1);}}
+
+// Game loop
+function gameLoop(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  drawClouds();drawPipes();drawGrass();drawParticles();drawBird();
+
+  bird.velocity+=gravity;bird.y+=bird.velocity;
+  if(bird.y+bird.height>canvas.height-grassHeight){bird.y=canvas.height-grassHeight-bird.height;bird.velocity=-4;}
+  if(bird.y<0){bird.y=0;bird.velocity=4;}
+  bird.rotation=Math.min(Math.max(bird.velocity/20,-0.2),0.2);
+
+  ctx.fillStyle="white";ctx.font="50px 'Arial Rounded MT', Arial, sans-serif";ctx.textAlign="left";ctx.fillText("Score: "+Math.floor(score),20,60);
+  for(let i=0;i<shieldHits;i++){ctx.fillStyle="yellow";ctx.beginPath();ctx.arc(40+i*35,100,12,0,Math.PI*2);ctx.fill();}
+  ctx.fillStyle="orange";ctx.font="30px 'Arial Rounded MT', Arial, sans-serif";ctx.fillText("x"+multiplier, canvas.width-100,100);
+
+  if(!gameOver) requestAnimationFrame(gameLoop);
+}
+
+// Start screen
+function drawStartScreen(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  drawClouds();drawGrass();drawBird();
+  ctx.font="70px 'Arial Rounded MT', Arial, sans-serif";
+  ctx.textAlign="center";
+  ctx.fillStyle="white";
+  ctx.fillText("Flappy Raneem",canvas.width/2,canvas.height/2-50);
+  ctx.strokeStyle="black"; ctx.lineWidth=4;
+  ctx.strokeText("Flappy Raneem",canvas.width/2,canvas.height/2-50);
+  
+  ctx.font="40px 'Arial Rounded MT', Arial, sans-serif";
+  ctx.fillStyle="white";
+  ctx.fillText("Tap, click, or press space/E to start",canvas.width/2,canvas.height/2+30);
+  ctx.strokeStyle="black"; ctx.lineWidth=2;
+  ctx.strokeText("Tap, click, or press space/E to start",canvas.width/2,canvas.height/2+30);
+}
+
+document.getElementById("startBtn").addEventListener("click",()=>{
+  if(!gameStarted){gameStarted=true;document.getElementById("startBtn").style.display="none";shieldHits=shieldLevel;multiplier=[1,1.5,2,4][multiplierLevel];createPipe();gameLoop();}
+});
+
+// Upgrade menu
+function showUpgradeMenu(){const menu=document.getElementById("upgradeMenu");menu.style.display="flex";setTimeout(()=>menu.classList.add("show"),50);updateCosts();}
+function closeUpgradeMenu(){const menu=document.getElementById("upgradeMenu");menu.classList.remove("show");setTimeout(()=>menu.style.display="none",300);}
+
+function buyShield(){if(shieldLevel<3&&score>=shieldCosts[shieldLevel]){score-=shieldCosts[shieldLevel];shieldLevel++;shieldHits=shieldLevel;updateCosts();}else alert("Not enough score or max level!");}
+function buyMultiplier(){if(multiplierLevel<3&&score>=multCosts[multiplierLevel]){score-=multCosts[multiplierLevel];multiplierLevel++;multiplier=[1,1.5,2,4][multiplierLevel];updateCosts();}else alert("Not enough score or max level!");}
+function buyGun(){if(gunLevel<3&&score>=gunCosts[gunLevel]){score-=gunCosts[gunLevel];gunLevel++;updateCosts();}else alert("Not enough score or max level!");}
+function updateCosts(){document.getElementById("shieldCost").textContent=shieldLevel<3?shieldCosts[shieldLevel]:"-";document.getElementById("multCost").textContent=multiplierLevel<3?multCosts[multiplierLevel]:"-";document.getElementById("gunCost").textContent=gunLevel<3?gunCosts[gunLevel]:"-";}
+
+requestAnimationFrame(drawStartScreen);
+setInterval(()=>{if(gameStarted)createPipe();},1800);
+</script>
+</body>
+</html>
